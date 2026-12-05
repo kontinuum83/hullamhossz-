@@ -1,0 +1,19 @@
+# Hullámhossz – minta csatornalista
+# Soronként egy csatorna:   Név | link
+# Videónál a sor végére:    | videó
+# Logó (nem kötelező):      Név | link | logó-link
+# A [szögletes zárójeles] sor csoportot nyit.
+# A KULCS helyére a saját előfizetői kulcsod kerül (a DI.FM fiókodban látod).
+
+[DI.FM]
+Vocal Trance | http://prem2.di.fm:80/vocaltrance_hi?KULCS
+Chillout Dreams | http://prem2.di.fm:80/chilloutdreams_hi?KULCS
+
+[ZenRadio]
+Zen Garden | http://prem2.zenradio.com:80/zengarden?KULCS
+
+[ClassicalRadio]
+Baroque | http://prem2.classicalradio.com:80/baroque?KULCS
+
+[Videó]
+Apple tesztvideó | https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8 | videó
