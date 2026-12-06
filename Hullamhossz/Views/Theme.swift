@@ -34,36 +34,59 @@ struct ThemeBackground: View {
 
     var body: some View {
         let theme = AppTheme(rawValue: themeRaw) ?? .aurora
-        ZStack {
-            switch theme {
-            case .aurora:
-                Color(hex: 0x0B0A1A)
+        // Az alapszín adja a méretet (pont a képernyő); minden más csak rárajzolódik,
+        // így a háttér soha nem nyújthatja meg a felületet.
+        baseColor(theme)
+            .overlay { decoration(theme) }
+            .clipped()
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .animation(.easeInOut(duration: 0.8), value: player.artworkImage)
+    }
+
+    private func baseColor(_ theme: AppTheme) -> Color {
+        switch theme {
+        case .aurora: return Color(hex: 0x0B0A1A)
+        case .frost: return Color(hex: 0xE9ECF5)
+        case .vinyl: return Color(hex: 0x1A0D06)
+        }
+    }
+
+    @ViewBuilder
+    private func decoration(_ theme: AppTheme) -> some View {
+        switch theme {
+        case .aurora:
+            ZStack {
                 blob(m3 ? Color(hex: 0x1D4ED8) : Color(hex: 0x7C3AED), size: 360, x: -120, y: -260, opacity: 0.75)
                 blob(m3 ? Color(hex: 0x7C3AED) : Color(hex: 0x0EA5B7), size: 320, x: 130, y: 40, opacity: 0.55)
                 blob(Color(hex: 0xDB2777), size: 300, x: -90, y: 330, opacity: 0.45)
-            case .frost:
-                Color(hex: 0xE9ECF5)
+            }
+        case .frost:
+            ZStack {
                 blob(Color(hex: 0xA5B4FC), size: 340, x: -120, y: -260, opacity: 0.9)
                 blob(Color(hex: 0xF9A8D4), size: 320, x: 130, y: 20, opacity: 0.8)
                 blob(Color(hex: 0x99F6E4), size: 320, x: -80, y: 320, opacity: 0.8)
-            case .vinyl:
-                Color(hex: 0x1A0D06)
-                if let image = player.artworkImage {
+            }
+        case .vinyl:
+            if let image = player.artworkImage {
+                GeometryReader { geo in
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
                         .blur(radius: 70)
                         .opacity(0.9)
-                    Color.black.opacity(0.3)
-                } else {
+                        .overlay(Color.black.opacity(0.3))
+                }
+            } else {
+                ZStack {
                     blob(Color(hex: 0xEA580C), size: 360, x: -110, y: -240, opacity: 0.8)
                     blob(Color(hex: 0x9F1239), size: 320, x: 130, y: 20, opacity: 0.7)
                     blob(Color(hex: 0xF59E0B), size: 280, x: -80, y: 320, opacity: 0.55)
                 }
             }
         }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.8), value: player.artworkImage)
     }
 
     private func blob(_ color: Color, size: CGFloat, x: CGFloat, y: CGFloat, opacity: Double) -> some View {
@@ -114,17 +137,18 @@ struct ChannelArt: View {
     let channel: Channel
 
     var body: some View {
-        ZStack {
-            GradientArt(seed: channel.name)
-            if !channel.logoURL.isEmpty, let url = URL(string: channel.logoURL) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFill()
+        // A színes alap adja a méretet, a logó csak ráfekszik (nem nyújthatja meg a kártyát).
+        GradientArt(seed: channel.name)
+            .overlay {
+                if !channel.logoURL.isEmpty, let url = URL(string: channel.logoURL) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        }
                     }
                 }
             }
-        }
-        .clipped()
+            .clipped()
     }
 }
 
@@ -135,17 +159,18 @@ struct CoverView: View {
     var radius: CGFloat? = nil
 
     var body: some View {
-        ZStack {
-            if let image = player.artworkImage {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else if let channel = player.current {
-                ChannelArt(channel: channel)
-            } else {
-                Color.gray
+        Color.clear
+            .frame(width: size, height: size)
+            .overlay {
+                if let image = player.artworkImage {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if let channel = player.current {
+                    ChannelArt(channel: channel)
+                } else {
+                    Color.gray
+                }
             }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: radius ?? size * 0.12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: radius ?? size * 0.12, style: .continuous))
     }
 }
 
