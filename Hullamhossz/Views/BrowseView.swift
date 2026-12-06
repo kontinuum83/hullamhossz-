@@ -147,7 +147,7 @@ struct BrowseView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).font(.subheadline.weight(.semibold))
-                Text(audioAddict.nowPlaying[item.id] ?? item.info)
+                Text(audioAddict.nowPlaying[item.id]?.text ?? item.info)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

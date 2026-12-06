@@ -35,13 +35,23 @@ struct AAChannel: Identifiable, Codable, Hashable {
     var id: String { "\(network):\(aaID)" }
 }
 
+/// Ami épp szól egy csatornán (a DI.FM adatából), kezdési idővel és hosszal.
+struct AANow: Hashable {
+    var artist: String
+    var title: String
+    var start: Date?
+    var duration: Double
+
+    var text: String { [artist, title].filter { !$0.isEmpty }.joined(separator: " – ") }
+}
+
 /// A DI.FM-hálózat elérése a személyes kulccsal (listen key).
 @MainActor
 final class AudioAddictService: ObservableObject {
     @Published private(set) var listenKey: String = ""
     @Published private(set) var enabled: Set<String> = []
     @Published private(set) var catalog: [AAChannel] = []
-    @Published private(set) var nowPlaying: [String: String] = [:]
+    @Published private(set) var nowPlaying: [String: AANow] = [:]
     @Published private(set) var isLoading = false
     @Published var lastError: String?
 
@@ -243,22 +253,35 @@ final class AudioAddictService: ObservableObject {
         return url
     }
 
-    /// Mi szól most a csatornákon (a kártyákra).
-    func refreshNowPlaying() async {
+    /// Mi szól most a csatornákon (a kártyákra és a lejátszóba).
+    func refreshNowPlaying(networks: [String]? = nil) async {
         var map = nowPlaying
-        for net in enabledNetworks {
-            guard let data = try? await get("https://api.audioaddict.com/v1/\(net.id)/currently_playing"),
+        let ids = networks ?? enabledNetworks.map { $0.id }
+        for netID in ids {
+            guard let data = try? await get("https://api.audioaddict.com/v1/\(netID)/currently_playing"),
                   let array = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { continue }
             for item in array {
                 guard let id = (item["channel_id"] as? NSNumber)?.intValue,
                       let track = item["track"] as? [String: Any] else { continue }
                 let artist = (track["display_artist"] as? String) ?? ""
                 let title = (track["display_title"] as? String) ?? ""
-                let text = [artist, title].filter { !$0.isEmpty }.joined(separator: " – ")
-                if !text.isEmpty { map["\(net.id):\(id)"] = text }
+                guard !artist.isEmpty || !title.isEmpty else { continue }
+                let duration = (track["duration"] as? NSNumber)?.doubleValue ?? 0
+                let startText = (track["start_time"] as? String) ?? (item["start_time"] as? String) ?? ""
+                map["\(netID):\(id)"] = AANow(artist: artist, title: title,
+                                              start: Self.parseDate(startText), duration: duration)
             }
         }
         nowPlaying = map
+    }
+
+    private static func parseDate(_ text: String) -> Date? {
+        guard !text.isEmpty else { return nil }
+        let plain = ISO8601DateFormatter()
+        if let date = plain.date(from: text) { return date }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text)
     }
 
     // MARK: - Segédek

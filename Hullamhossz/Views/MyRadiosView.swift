@@ -30,6 +30,16 @@ struct MyRadiosView: View {
                                 .onTapGesture { play(channel) }
                                 .contextMenu {
                                     Button { play(channel) } label: { Label("Lejátszás", systemImage: "play") }
+                                    if !channel.isAudioAddict {
+                                        Button {
+                                            var moved = channel
+                                            moved.kind = .video
+                                            if player.current?.id == channel.id { player.stop() }
+                                            store.upsert(moved)
+                                        } label: {
+                                            Label("Áthelyezés a videókhoz", systemImage: "tv")
+                                        }
+                                    }
                                     Button(role: .destructive) {
                                         if player.current?.id == channel.id { player.stop() }
                                         store.delete(channel)
@@ -147,8 +157,8 @@ struct MyRadiosView: View {
         if player.current?.id == channel.id && player.hasTrack {
             return player.trackText
         }
-        if channel.isAudioAddict, let text = audioAddict.nowPlaying[channel.nowPlayingKey] {
-            return text
+        if channel.isAudioAddict, let now = audioAddict.nowPlaying[channel.nowPlayingKey] {
+            return now.text
         }
         if !channel.info.isEmpty { return channel.info }
         return channel.group.isEmpty ? "Rádió" : channel.group

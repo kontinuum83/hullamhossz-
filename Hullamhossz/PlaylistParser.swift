@@ -189,7 +189,11 @@ enum PlaylistParser {
     static func guessKind(_ urlString: String) -> ChannelKind {
         guard let url = URL(string: urlString) else { return .audio }
         let ext = url.pathExtension.lowercased()
-        if ["m3u8", "mp4", "m4v", "mov", "ts"].contains(ext) { return .video }
+        if ["m3u8", "mp4", "m4v", "mov", "ts", "mkv", "webm"].contains(ext) { return .video }
+        // Tipikus IPTV-linkek (Xtream: /live/…, /movie/…, /series/…; vagy output=ts, type=m3u)
+        let lower = urlString.lowercased()
+        let iptvHints = ["/live/", "/movie/", "/series/", "/play/", "/hls/", "output=ts", "output=m3u8", "mpegts", "type=m3u"]
+        if iptvHints.contains(where: { lower.contains($0) }) { return .video }
         if let host = url.host?.lowercased(), host.contains("youtube") || host.contains("youtu.be") {
             return .video
         }

@@ -87,6 +87,14 @@ struct VideoListView: View {
                             }
                             .contextMenu {
                                 Button { editing = channel } label: { Label("Szerkesztés", systemImage: "pencil") }
+                                Button {
+                                    var moved = channel
+                                    moved.kind = .audio
+                                    if player.current?.id == channel.id { player.stop() }
+                                    store.upsert(moved)
+                                } label: {
+                                    Label("Áthelyezés a rádiókhoz", systemImage: "radio")
+                                }
                                 Button { UIPasteboard.general.string = channel.url } label: { Label("Link másolása", systemImage: "link") }
                                 Button(role: .destructive) {
                                     if player.current?.id == channel.id { player.stop() }

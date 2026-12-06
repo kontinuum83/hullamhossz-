@@ -15,6 +15,11 @@ final class PlayerManager: NSObject, ObservableObject {
     @Published private(set) var appleMusicURL: URL?
     @Published private(set) var albumInfo = ""
     @Published private(set) var history: [TrackInfo] = []
+    /// Mikor kezdődött a most szóló szám, és milyen hosszú (másodperc, 0 = nem ismert).
+    @Published private(set) var trackStart: Date?
+    @Published private(set) var trackDuration: Double = 0
+    /// Ha egy "rádióként" indított linkről kiderül, hogy kép is van benne.
+    @Published private(set) var videoDetectedFor: UUID?
     @Published var errorMessage: String?
 
     let player = AVPlayer()
@@ -28,6 +33,8 @@ final class PlayerManager: NSObject, ObservableObject {
     private var itemStatusObservation: NSKeyValueObservation?
     private var artworkTask: Task<Void, Never>?
     private var playToken = UUID()
+    private var nowPlayingTask: Task<Void, Never>?
+    private var sizeObservation: NSKeyValueObservation?
 
     override init() {
         super.init()
@@ -83,7 +90,10 @@ final class PlayerManager: NSObject, ObservableObject {
         appleMusicURL = nil
         albumInfo = ""
         errorMessage = nil
+        trackStart = nil
+        trackDuration = 0
         artworkTask?.cancel()
+        nowPlayingTask?.cancel()
         let token = UUID()
         playToken = token
         updateNowPlaying()
@@ -96,6 +106,7 @@ final class PlayerManager: NSObject, ObservableObject {
                     let url = try await service.streamURL(for: channel)
                     guard self.playToken == token else { return }
                     self.start(url)
+                    self.startNowPlayingPolling(for: channel, token: token)
                 } catch {
                     guard self.playToken == token else { return }
                     self.isBuffering = false
@@ -123,6 +134,10 @@ final class PlayerManager: NSObject, ObservableObject {
 
         itemStatusObservation = item.observe(\.status, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.checkItemStatus() }
+        }
+        sizeObservation = item.observe(\.presentationSize, options: [.new]) { [weak self] observed, _ in
+            let size = observed.presentationSize
+            Task { @MainActor in self?.checkForVideo(size) }
         }
 
         player.replaceCurrentItem(with: item)
@@ -152,6 +167,9 @@ final class PlayerManager: NSObject, ObservableObject {
 
     func stop() {
         playToken = UUID()
+        nowPlayingTask?.cancel()
+        trackStart = nil
+        trackDuration = 0
         player.pause()
         player.replaceCurrentItem(with: nil)
         artworkTask?.cancel()
@@ -192,9 +210,42 @@ final class PlayerManager: NSObject, ObservableObject {
         errorMessage = "Nem sikerült lejátszani: \(reason)"
     }
 
+    // MARK: - Videó felismerése
+
+    private func checkForVideo(_ size: CGSize) {
+        guard size.width > 0, size.height > 0, let channel = current, channel.kind == .audio else { return }
+        videoDetectedFor = channel.id
+    }
+
+    /// A felület hívja, ha a csatornát átrakta a videók közé.
+    func markCurrentAsVideo() {
+        guard var channel = current else { return }
+        channel.kind = .video
+        current = channel
+        videoDetectedFor = nil
+    }
+
+    // MARK: - Mi szól most (a DI.FM adatából)
+
+    private func startNowPlayingPolling(for channel: Channel, token: UUID) {
+        nowPlayingTask?.cancel()
+        nowPlayingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.playToken == token, let service = self.audioAddict else { return }
+                await service.refreshNowPlaying(networks: [channel.network])
+                guard !Task.isCancelled, self.playToken == token else { return }
+                if let now = service.nowPlaying[channel.nowPlayingKey] {
+                    self.handleMetadata(artist: now.artist, title: now.title, start: now.start, duration: now.duration)
+                }
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+        }
+    }
+
     // MARK: - Számcím, borító, Apple Music
 
-    fileprivate func handleMetadata(artist rawArtist: String, title rawTitle: String) {
+    fileprivate func handleMetadata(artist rawArtist: String, title rawTitle: String,
+                                    start: Date? = nil, duration: Double = 0) {
         var newArtist = rawArtist.trimmingCharacters(in: .whitespacesAndNewlines)
         var newTitle = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -207,10 +258,18 @@ final class PlayerManager: NSObject, ObservableObject {
             }
         }
         guard !newTitle.isEmpty || !newArtist.isEmpty else { return }
-        if newArtist == artist && newTitle == title { return }
+        if newArtist == artist && newTitle == title {
+            if let start, start != trackStart {
+                trackStart = start
+                trackDuration = duration
+            }
+            return
+        }
 
         artist = newArtist
         title = newTitle
+        trackStart = start ?? Date()
+        trackDuration = duration
         history.insert(TrackInfo(artist: newArtist, title: newTitle, channelName: current?.name ?? "", date: Date()), at: 0)
         if history.count > 30 { history.removeLast() }
 
@@ -310,6 +369,8 @@ extension PlayerManager: AVPlayerItemMetadataOutputPushDelegate {
         let artist = foundArtist
         let title = foundTitle
         Task { @MainActor in
+            // A DI.FM-csatornáknál a pontosabb adatot a DI.FM-től kérjük le, a streamben jövőt kihagyjuk.
+            guard self.current?.isAudioAddict != true else { return }
             self.handleMetadata(artist: artist, title: title)
         }
     }

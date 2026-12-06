@@ -72,6 +72,20 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showVideo) {
             VideoScreen()
         }
+        .onChange(of: player.videoDetectedFor) { id in
+            // Egy "rádióként" mentett linkről kiderült, hogy videó: átrakjuk a videók közé és képpel mutatjuk.
+            guard let id, var channel = store.channels.first(where: { $0.id == id }) else { return }
+            channel.kind = .video
+            store.upsert(channel)
+            player.markCurrentAsVideo()
+            alertMessage = "„\(channel.name)” videó, ezért átkerült a Videó fülre."
+            if showNowPlaying {
+                showNowPlaying = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showVideo = true }
+            } else {
+                showVideo = true
+            }
+        }
         .onOpenURL { url in
             if let result = try? store.importFile(at: url) {
                 alertMessage = result.message

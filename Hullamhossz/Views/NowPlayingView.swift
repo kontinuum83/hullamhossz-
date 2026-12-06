@@ -23,9 +23,9 @@ struct NowPlayingView: View {
                         appleMusicButton
                         actionRow
                     }
+                    progressRow
                     controls
                     volumeRow
-                    otherChannels
                     if !player.history.isEmpty {
                         historyList
                     }
@@ -65,25 +65,11 @@ struct NowPlayingView: View {
 
     private var coverCarousel: some View {
         ZStack {
-            if let previous = player.neighbor(-1) {
-                ChannelArt(channel: previous)
-                    .frame(width: 170, height: 170)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .opacity(0.55)
-                    .offset(x: -205 + dragOffset)
-            }
-            if let next = player.neighbor(1) {
-                ChannelArt(channel: next)
-                    .frame(width: 170, height: 170)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .opacity(0.55)
-                    .offset(x: 205 + dragOffset)
-            }
-            CoverView(size: 250, radius: 28)
+            CoverView(size: 270, radius: 28)
                 .shadow(color: .black.opacity(0.4), radius: 24, y: 14)
                 .offset(x: dragOffset)
         }
-        .frame(height: 260)
+        .frame(height: 280)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .gesture(
@@ -219,43 +205,44 @@ struct NowPlayingView: View {
         .padding(.horizontal, 6)
     }
 
-    private var otherChannels: some View {
-        let others = store.radios.filter { $0.id != player.current?.id }
-        return Group {
-            if !others.isEmpty && player.current?.kind == .audio {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Mi szól máshol?")
-                        .font(.headline)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(others) { channel in
-                                Button {
-                                    player.channelList = store.radios
-                                    player.play(channel)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        ChannelArt(channel: channel)
-                                            .frame(width: 130, height: 100)
-                                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                        Text(channel.name)
-                                            .font(.subheadline.weight(.semibold))
-                                            .lineLimit(1)
-                                        Text(audioAddict.nowPlaying[channel.nowPlayingKey] ?? channel.group)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(width: 130)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+    /// Időszámláló: hol tart a szám, mennyi van hátra, milyen hosszú.
+    private var progressRow: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let info = progress(at: context.date)
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.18))
+                        Capsule().fill(Color.primary)
+                            .frame(width: geo.size.width * info.ratio)
                     }
                 }
-                .padding(14)
-                .glass(24)
+                .frame(height: 5)
+                HStack {
+                    Text(info.left)
+                    Spacer()
+                    Text(info.right)
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
             }
+            .opacity(player.trackStart == nil ? 0 : 1)
         }
+        .padding(.horizontal, 6)
+    }
+
+    private func progress(at now: Date) -> (ratio: CGFloat, left: String, right: String) {
+        guard let start = player.trackStart else { return (0, "", "") }
+        let elapsed = max(0, now.timeIntervalSince(start))
+        let duration = player.trackDuration
+        guard duration > 0 else { return (0, "\(clock(elapsed)) óta szól", "") }
+        let shown = min(elapsed, duration)
+        return (CGFloat(shown / duration), clock(shown), "még \(clock(duration - shown)) · \(clock(duration))")
+    }
+
+    private func clock(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded(.down))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private var historyList: some View {
