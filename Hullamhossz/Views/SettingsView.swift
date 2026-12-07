@@ -44,9 +44,9 @@ struct SettingsView: View {
                     }
                 }
 
-                section("DI.FM-hálózat") {
+                section("Prémium rádiók") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("A kulcsot (Listen Key) a di.fm oldalon, a Settings menüben találod. Csak ezen a telefonon tárolódik, a lejátszáshoz kell.")
+                        Text("DI.FM · RadioTunes · ZenRadio · ClassicalRadio · JazzRadio · RockRadio – egy közös előfizetés, egy kulcs. A kulcsot (Listen Key) bármelyik oldal Settings menüjében megtalálod. Csak ezen a telefonon tárolódik.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         HStack {
@@ -106,7 +106,7 @@ struct SettingsView: View {
                                     do {
                                         let favorites = try await audioAddict.importFavorites()
                                         let added = store.addAA(favorites.map { audioAddict.makeChannel($0) })
-                                        message = "\(favorites.count) kedvenc a fiókban, \(added) új a Rádióim között."
+                                        message = "\(favorites.count) kedvenc a fiókban, \(added) új a Kedvencek között."
                                     } catch {
                                         message = error.localizedDescription
                                     }
@@ -133,7 +133,7 @@ struct SettingsView: View {
 
                 section("Saját linkek (rádió és videó)") {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("txt, m3u, m3u8 vagy pls fájlból, vagy szövegként bemásolva. A rádiók a Rádióim közé, a videók a Videó fülre kerülnek.")
+                        Text("txt, m3u, m3u8 vagy pls fájlból, vagy szövegként bemásolva. A rádiók a Kedvencek közé, a videók a Videó fülre kerülnek.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         HStack {
@@ -162,7 +162,7 @@ struct SettingsView: View {
                         } label: {
                             Label("Kedvenc számok", systemImage: "heart")
                         }
-                        Text("Hullámhossz v\(AppInfo.version) · saját használatra")
+                        Text("\(AppInfo.name) \(AppInfo.label) · saját használatra")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -172,7 +172,7 @@ struct SettingsView: View {
             .padding(.bottom, 190)
         }
         .sheet(isPresented: $showFavoriteTracks) { FavoriteTracksView() }
-        .confirmationDialog("Biztosan törlöd az összes csatornát a Rádióim és a Videó fülről?", isPresented: $showDeleteAll, titleVisibility: .visible) {
+        .confirmationDialog("Biztosan törlöd az összes csatornát a Kedvencek és a Videó fülről?", isPresented: $showDeleteAll, titleVisibility: .visible) {
             Button("Összes törlése", role: .destructive) {
                 player.stop()
                 store.deleteAll()

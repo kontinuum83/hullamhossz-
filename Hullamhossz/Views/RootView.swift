@@ -8,7 +8,7 @@ struct RootView: View {
 
         var title: String {
             switch self {
-            case .radios: return "Rádióim"
+            case .radios: return "Kedvencek"
             case .video: return "Videó"
             case .m3: return "M3"
             case .settings: return "Beállítások"
@@ -17,7 +17,7 @@ struct RootView: View {
 
         var symbol: String {
             switch self {
-            case .radios: return "dot.radiowaves.left.and.right"
+            case .radios: return "star"
             case .video: return "play.rectangle"
             case .m3: return "tv"
             case .settings: return "gearshape"
@@ -50,7 +50,7 @@ struct RootView: View {
                 }
             }
 
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 if player.current != nil {
                     MiniPlayer {
                         if player.current?.kind == .video {
@@ -59,11 +59,10 @@ struct RootView: View {
                             showNowPlaying = true
                         }
                     }
+                    .padding(.horizontal, 10)
                 }
                 TabBar(tab: $tab)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 2)
         }
         .preferredColorScheme(AppTheme(rawValue: themeRaw) == .frost ? .light : .dark)
         .fullScreenCover(isPresented: $showNowPlaying) {
@@ -100,33 +99,39 @@ struct RootView: View {
     }
 }
 
-// MARK: - Lebegő menüsor
+// MARK: - Alsó menüsor (egyszerű, teljes szélességű)
 
 struct TabBar: View {
     @Binding var tab: RootView.Tab
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(RootView.Tab.allCases) { item in
                 Button {
                     tab = item
                 } label: {
-                    VStack(spacing: 2) {
-                        Image(systemName: item.symbol)
-                            .font(.system(size: 18, weight: .semibold))
+                    VStack(spacing: 3) {
+                        Image(systemName: tab == item ? item.symbol + ".fill" : item.symbol)
+                            .font(.system(size: 19, weight: .regular))
+                            .frame(height: 22)
                         Text(item.title)
-                            .font(.system(size: 10, weight: tab == item ? .bold : .medium))
+                            .font(.system(size: 10, weight: .medium))
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(tab == item ? Color.primary.opacity(0.12) : Color.clear, in: Capsule())
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
                     .foregroundStyle(tab == item ? Color.primary : Color.secondary)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(6)
-        .glass(30)
+        .background(alignment: .top) {
+            Rectangle()
+                .fill(.bar)
+                .overlay(alignment: .top) { Divider() }
+                .ignoresSafeArea(edges: .bottom)
+        }
     }
 }
 
@@ -141,7 +146,7 @@ struct MiniPlayer: View {
     var body: some View {
         if let channel = player.current {
             HStack(spacing: 12) {
-                CoverView(size: 48, radius: 24)
+                CoverView(size: 46, radius: 8)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(player.title.isEmpty ? channel.name : player.title)
                         .font(.subheadline.weight(.semibold))
@@ -177,7 +182,9 @@ struct MiniPlayer: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .glass(34)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(alignment: .bottom) { MiniProgressLine().padding(.horizontal, 14) }
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
             .contextMenu {
@@ -192,6 +199,24 @@ struct MiniPlayer: View {
         if let error = player.errorMessage { return error }
         if player.artist.isEmpty { return channel.name }
         return "\(player.artist) · \(channel.name)"
+    }
+}
+
+/// Vékony folyamatcsík a mini lejátszó alján (csak ha ismert a szám hossza).
+struct MiniProgressLine: View {
+    @EnvironmentObject var player: PlayerManager
+
+    var body: some View {
+        if let start = player.trackStart, player.trackDuration > 0 {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                let ratio = min(1, max(0, context.date.timeIntervalSince(start) / player.trackDuration))
+                GeometryReader { geo in
+                    Capsule().fill(Color.primary.opacity(0.6))
+                        .frame(width: geo.size.width * ratio, height: 2)
+                }
+                .frame(height: 2)
+            }
+        }
     }
 }
 

@@ -10,11 +10,7 @@ struct Glass: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
-            )
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
@@ -29,73 +25,40 @@ extension View {
 struct ThemeBackground: View {
     @AppStorage("theme") private var themeRaw = AppTheme.aurora.rawValue
     @EnvironmentObject var player: PlayerManager
-    /// Az M3 fülön kékebb árnyalatok.
+    /// Az M3 fülön (régi paraméter, a letisztult dizájnban nem használjuk)
     var m3 = false
+    /// A lejátszóban mindig a borító színei adják a hátteret.
+    var forPlayer = false
 
     var body: some View {
         let theme = AppTheme(rawValue: themeRaw) ?? .aurora
-        // Az alapszín adja a méretet (pont a képernyő); minden más csak rárajzolódik,
-        // így a háttér soha nem nyújthatja meg a felületet.
         baseColor(theme)
-            .overlay { decoration(theme) }
+            .overlay {
+                if let image = player.backgroundImage, forPlayer || theme == .vinyl {
+                    // Kicsire kicsinyített borító, elmosva: szép és olcsó.
+                    GeometryReader { geo in
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                            .blur(radius: 40)
+                            .overlay(Color.black.opacity(theme == .frost && !forPlayer ? 0.1 : 0.45))
+                    }
+                }
+            }
             .clipped()
             .ignoresSafeArea()
             .allowsHitTesting(false)
-            .animation(.easeInOut(duration: 0.8), value: player.artworkImage)
+            .animation(.easeInOut(duration: 0.6), value: player.artworkVersion)
     }
 
     private func baseColor(_ theme: AppTheme) -> Color {
         switch theme {
-        case .aurora: return Color(hex: 0x0B0A1A)
-        case .frost: return Color(hex: 0xE9ECF5)
-        case .vinyl: return Color(hex: 0x1A0D06)
+        case .aurora: return Color(hex: 0x0F0F12)
+        case .frost: return Color(hex: 0xF2F2F7)
+        case .vinyl: return Color(hex: 0x15171C)
         }
-    }
-
-    @ViewBuilder
-    private func decoration(_ theme: AppTheme) -> some View {
-        switch theme {
-        case .aurora:
-            ZStack {
-                blob(m3 ? Color(hex: 0x1D4ED8) : Color(hex: 0x7C3AED), size: 360, x: -120, y: -260, opacity: 0.75)
-                blob(m3 ? Color(hex: 0x7C3AED) : Color(hex: 0x0EA5B7), size: 320, x: 130, y: 40, opacity: 0.55)
-                blob(Color(hex: 0xDB2777), size: 300, x: -90, y: 330, opacity: 0.45)
-            }
-        case .frost:
-            ZStack {
-                blob(Color(hex: 0xA5B4FC), size: 340, x: -120, y: -260, opacity: 0.9)
-                blob(Color(hex: 0xF9A8D4), size: 320, x: 130, y: 20, opacity: 0.8)
-                blob(Color(hex: 0x99F6E4), size: 320, x: -80, y: 320, opacity: 0.8)
-            }
-        case .vinyl:
-            if let image = player.artworkImage {
-                GeometryReader { geo in
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                        .blur(radius: 70)
-                        .opacity(0.9)
-                        .overlay(Color.black.opacity(0.3))
-                }
-            } else {
-                ZStack {
-                    blob(Color(hex: 0xEA580C), size: 360, x: -110, y: -240, opacity: 0.8)
-                    blob(Color(hex: 0x9F1239), size: 320, x: 130, y: 20, opacity: 0.7)
-                    blob(Color(hex: 0xF59E0B), size: 280, x: -80, y: 320, opacity: 0.55)
-                }
-            }
-        }
-    }
-
-    private func blob(_ color: Color, size: CGFloat, x: CGFloat, y: CGFloat, opacity: Double) -> some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .blur(radius: 90)
-            .opacity(opacity)
-            .offset(x: x, y: y)
     }
 }
 
@@ -171,6 +134,7 @@ struct CoverView: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: radius ?? size * 0.12, style: .continuous))
+            .id(player.artworkVersion)
     }
 }
 
@@ -179,7 +143,7 @@ struct EqualizerBadge: View {
     var animating: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.18, paused: !animating)) { context in
+        TimelineView(.animation(minimumInterval: 0.3, paused: !animating)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(0..<3, id: \.self) { i in
@@ -202,6 +166,8 @@ struct EqualizerBadge: View {
 struct SelectableText: UIViewRepresentable {
     let title: String
     let subtitle: String
+    var alignment: NSTextAlignment = .left
+    var titleSize: CGFloat = 22
 
     func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
@@ -217,10 +183,10 @@ struct SelectableText: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
+        paragraph.alignment = alignment
         paragraph.lineSpacing = 2
         let text = NSMutableAttributedString(string: title, attributes: [
-            .font: UIFont.systemFont(ofSize: 26, weight: .heavy),
+            .font: UIFont.systemFont(ofSize: titleSize, weight: .bold),
             .foregroundColor: UIColor.label,
             .paragraphStyle: paragraph,
         ])

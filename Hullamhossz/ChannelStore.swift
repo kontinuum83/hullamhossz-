@@ -139,8 +139,8 @@ final class ChannelStore: ObservableObject {
     // MARK: - Exportálás (biztonsági mentés txt-be)
 
     func exportText() -> String {
-        var out = "# Hullámhossz csatornalista\n# Formátum: Név | link | (videó/rádió) | (logó link)\n"
-        out += "# A DI.FM-hálózat csatornái a kulccsal töltődnek be, ide csak a saját linkek kerülnek.\n"
+        var out = "# Wavelength csatornalista\n# Formátum: Név | link | (videó/rádió) | (logó link)\n"
+        out += "# A prémium rádiók csatornái a kulccsal töltődnek be, ide csak a saját linkek kerülnek.\n"
         let own = channels.filter { !$0.isAudioAddict }
         var groupOrder: [String] = []
         for channel in own where !groupOrder.contains(channel.group) {

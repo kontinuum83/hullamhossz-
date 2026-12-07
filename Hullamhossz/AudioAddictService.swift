@@ -67,7 +67,7 @@ final class AudioAddictService: ObservableObject {
             switch self {
             case .http(let code): return "A szerver hibát adott (\(code))."
             case .noStream: return "Nem találtam stream linket ehhez a csatornához."
-            case .noKey: return "Előbb add meg a DI.FM kulcsodat a Beállításokban."
+            case .noKey: return "Előbb add meg a Listen Key-t a Beállítások → Prémium rádiók részben."
             }
         }
     }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Nagy lejátszó: lapozható borító, kijelölhető cím, Apple Music gomb.
+/// Nagy lejátszó: lapozható borító, album a cím felett, kis Apple Music / YouTube / másolás gombok.
 struct NowPlayingView: View {
     @EnvironmentObject var player: PlayerManager
     @EnvironmentObject var store: ChannelStore
@@ -11,16 +11,17 @@ struct NowPlayingView: View {
     @State private var dragOffset: CGFloat = 0
     @State private var copied = false
 
+    @AppStorage("timeShowsTotal") private var timeShowsTotal = false
+
     var body: some View {
         ZStack {
-            ThemeBackground()
+            ThemeBackground(forPlayer: true)
             ScrollView {
                 VStack(spacing: 18) {
                     header
                     coverCarousel
                     titleBlock
                     if player.hasTrack {
-                        appleMusicButton
                         actionRow
                     }
                     progressRow
@@ -30,7 +31,7 @@ struct NowPlayingView: View {
                         historyList
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 40)
             }
@@ -41,7 +42,13 @@ struct NowPlayingView: View {
 
     private var header: some View {
         HStack {
-            CircleIconButton(symbol: "chevron.down", label: "Bezárás") { dismiss() }
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Bezárás")
             Spacer()
             VStack(spacing: 2) {
                 Text(player.current?.name ?? "")
@@ -59,17 +66,16 @@ struct NowPlayingView: View {
             Spacer()
             RoutePicker()
                 .frame(width: 44, height: 44)
-                .glass(22)
         }
     }
 
     private var coverCarousel: some View {
         ZStack {
-            CoverView(size: 270, radius: 28)
-                .shadow(color: .black.opacity(0.4), radius: 24, y: 14)
+            CoverView(size: 300, radius: 14)
+                .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
                 .offset(x: dragOffset)
         }
-        .frame(height: 280)
+        .frame(height: 304)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .gesture(
@@ -87,59 +93,67 @@ struct NowPlayingView: View {
         .accessibilityHint("Húzd oldalra a csatornaváltáshoz")
     }
 
+    /// Album (kicsi, felül) → cím → előadó, balra igazítva, mellette a szív.
     private var titleBlock: some View {
-        VStack(spacing: 6) {
-            SelectableText(title: player.title.isEmpty ? (player.current?.name ?? "") : player.title,
-                           subtitle: player.artist)
+        VStack(alignment: .leading, spacing: 6) {
+            if !player.albumInfo.isEmpty {
+                HStack(spacing: 6) {
+                    Text("ALBUM")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(0.8)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.secondary, lineWidth: 1))
+                    Text(player.albumInfo)
+                        .font(.footnote)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                SelectableText(title: player.title.isEmpty ? (player.current?.name ?? "") : player.title,
+                               subtitle: player.artist)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if player.hasTrack {
+                    let saved = tracks.contains(artist: player.artist, title: player.title)
+                    Button {
+                        tracks.toggle(artist: player.artist, title: player.title, channelName: player.current?.name ?? "")
+                    } label: {
+                        Image(systemName: saved ? "heart.fill" : "heart")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(saved ? Color.pink : Color.primary)
+                            .frame(width: 40, height: 40)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(saved ? "Törlés a kedvenc számokból" : "Kedvenc számokhoz")
+                }
+            }
             if let error = player.errorMessage {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(.red)
-                    .multilineTextAlignment(.center)
-            } else if player.hasTrack {
-                Text("Ujjal rátartva kijelölheted és másolhatod")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else if player.isBuffering {
+            } else if !player.hasTrack && player.isBuffering {
                 ProgressView()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var appleMusicButton: some View {
-        Group {
+    /// Kis kerek gombok: Apple Music, YouTube, másolás.
+    private var actionRow: some View {
+        HStack(spacing: 12) {
             if let url = player.appleMusicLink {
                 Link(destination: url) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "music.note")
-                            .font(.system(size: 18, weight: .bold))
-                            .frame(width: 42, height: 42)
-                            .background(Color.white.opacity(0.22), in: Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(player.appleMusicURL != nil ? "Megnyitás Apple Musicban" : "Keresés Apple Musicban")
-                                .font(.body.weight(.bold))
-                            Text(player.appleMusicURL != nil
-                                 ? (player.albumInfo.isEmpty ? "Megtalálva" : "Megtalálva · \(player.albumInfo)")
-                                 : "Előadó és cím beírva")
-                                .font(.caption)
-                                .opacity(0.85)
-                        }
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .font(.body.weight(.semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.leading, 8)
-                    .padding(.trailing, 16)
-                    .frame(height: 58)
-                    .background(Color.appleMusicRed, in: Capsule())
+                    smallRound(symbol: "music.note", fill: Color.appleMusicRed, foreground: .white)
                 }
+                .accessibilityLabel(player.appleMusicURL != nil ? "Megnyitás Apple Musicban" : "Keresés Apple Musicban")
             }
-        }
-    }
-
-    private var actionRow: some View {
-        HStack(spacing: 10) {
+            if let url = player.youtubeLink {
+                Link(destination: url) {
+                    smallRound(symbol: "play.rectangle.fill", fill: Color.primary.opacity(0.1), foreground: .primary)
+                }
+                .accessibilityLabel("Keresés YouTube-on")
+            }
             Button {
                 UIPasteboard.general.string = player.trackText
                 copied = true
@@ -148,29 +162,23 @@ struct NowPlayingView: View {
                     copied = false
                 }
             } label: {
-                Label(copied ? "Másolva" : "Másolás", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .glass(22)
+                smallRound(symbol: copied ? "checkmark" : "doc.on.doc", fill: Color.primary.opacity(0.1), foreground: .primary)
             }
-            if let url = player.youtubeLink {
-                Link(destination: url) {
-                    Label("YouTube", systemImage: "play.rectangle")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .glass(22)
-                }
+            .accessibilityLabel(copied ? "Másolva" : "Előadó és cím másolása")
+            if copied {
+                Text("Másolva").font(.caption).foregroundStyle(.secondary)
             }
-            let saved = tracks.contains(artist: player.artist, title: player.title)
-            CircleIconButton(symbol: saved ? "heart.fill" : "heart",
-                             label: saved ? "Törlés a kedvenc számokból" : "Kedvenc számokhoz",
-                             tint: .pink) {
-                tracks.toggle(artist: player.artist, title: player.title, channelName: player.current?.name ?? "")
-            }
+            Spacer()
         }
         .buttonStyle(.plain)
+    }
+
+    private func smallRound(symbol: String, fill: Color, foreground: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(foreground)
+            .frame(width: 42, height: 42)
+            .background(fill, in: Circle())
     }
 
     private var controls: some View {
@@ -205,7 +213,7 @@ struct NowPlayingView: View {
         .padding(.horizontal, 6)
     }
 
-    /// Időszámláló: hol tart a szám, mennyi van hátra, milyen hosszú.
+    /// Időszámláló: balra az eltelt idő, jobbra (koppintásra váltva) a hátralévő vagy a teljes hossz.
     private var progressRow: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let info = progress(at: context.date)
@@ -217,27 +225,34 @@ struct NowPlayingView: View {
                             .frame(width: geo.size.width * info.ratio)
                     }
                 }
-                .frame(height: 5)
+                .frame(height: 4)
                 HStack {
                     Text(info.left)
                     Spacer()
-                    Text(info.right)
+                    if !info.right.isEmpty {
+                        Text(info.right)
+                            .padding(.leading, 30)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                            .onTapGesture { timeShowsTotal.toggle() }
+                            .accessibilityHint("Koppints: hátralévő idő vagy teljes hossz")
+                    }
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
             .opacity(player.trackStart == nil ? 0 : 1)
         }
-        .padding(.horizontal, 6)
     }
 
     private func progress(at now: Date) -> (ratio: CGFloat, left: String, right: String) {
         guard let start = player.trackStart else { return (0, "", "") }
         let elapsed = max(0, now.timeIntervalSince(start))
         let duration = player.trackDuration
-        guard duration > 0 else { return (0, "\(clock(elapsed)) óta szól", "") }
+        guard duration > 0 else { return (0, clock(elapsed), "") }
         let shown = min(elapsed, duration)
-        return (CGFloat(shown / duration), clock(shown), "még \(clock(duration - shown)) · \(clock(duration))")
+        let right = timeShowsTotal ? clock(duration) : "−" + clock(duration - shown)
+        return (CGFloat(shown / duration), clock(shown), right)
     }
 
     private func clock(_ seconds: Double) -> String {
@@ -279,6 +294,6 @@ struct NowPlayingView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glass(24)
+        .glass(14)
     }
 }

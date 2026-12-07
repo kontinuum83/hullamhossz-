@@ -1,4 +1,4 @@
-# Hullámhossz v0.3.1. – saját rádió- és videólejátszó iPhone-ra
+# Hullámhossz v0.2 – saját rádió- és videólejátszó iPhone-ra
 
 Saját használatra készült app. Nem kerül az App Store-ba, csak a te iPhone-odon fut.
 

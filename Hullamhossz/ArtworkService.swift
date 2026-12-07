@@ -29,6 +29,7 @@ actor ArtworkService {
         guard !term.isEmpty else { return nil }
         let key = term.lowercased()
         if let cached = cache[key] { return cached }
+        if cache.count > 300 { cache.removeAll() } // ne nőjön a végtelenségig
 
         // Először a magyar Apple Musicban, aztán az amerikaiban keresünk.
         for country in ["hu", "us"] {

@@ -22,7 +22,7 @@ struct BrowseView: View {
                     noKey
                 }
             }
-            .navigationTitle("Összes csatorna")
+            .navigationTitle("Böngészés")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "piano, techno, sleep…")
             .toolbar {
@@ -104,7 +104,7 @@ struct BrowseView: View {
                         .padding(.horizontal, 16)
                 }
 
-                Text("A ＋ gombbal a csatorna a Rádióim főoldalra kerül. A ▶ csak belehallgat.")
+                Text("A ＋ gombbal a csatorna a Kedvencek közé kerül. A ▶ csak belehallgat.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 16)
@@ -170,7 +170,7 @@ struct BrowseView: View {
                     .background(added ? Color.primary : Color.primary.opacity(0.12), in: Circle())
                     .foregroundStyle(added ? Color(uiColor: .systemBackground) : Color.primary)
             }
-            .accessibilityLabel(added ? "Eltávolítás a Rádióim közül" : "Hozzáadás a Rádióimhoz")
+            .accessibilityLabel(added ? "Eltávolítás a Kedvencek közül" : "Hozzáadás a Kedvencekhez")
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 12)
@@ -184,7 +184,7 @@ struct BrowseView: View {
                 .foregroundStyle(Color.brand)
             Text("Előbb add meg a DI.FM kulcsodat")
                 .font(.title3.bold())
-            Text("Beállítások → DI.FM-hálózat. A kulcsot a di.fm oldalon, a Settings menüben találod (Listen Key).")
+            Text("Beállítások → Prémium rádiók. A kulcsot (Listen Key) bármelyik szolgáltató oldalán, a Settings menüben találod.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
         }
@@ -200,7 +200,7 @@ struct BrowseView: View {
                 let added = store.addAA(favorites.map { audioAddict.makeChannel($0) })
                 message = favorites.isEmpty
                     ? "Nem találtam kedvencet a fiókban."
-                    : "\(favorites.count) kedvencet találtam, \(added) új került a Rádióim közé."
+                    : "\(favorites.count) kedvencet találtam, \(added) új került a Kedvencek közé."
             } catch {
                 message = error.localizedDescription
             }

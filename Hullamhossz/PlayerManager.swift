@@ -11,7 +11,15 @@ final class PlayerManager: NSObject, ObservableObject {
     @Published private(set) var artist = ""
     @Published private(set) var title = ""
     @Published private(set) var artworkURL: URL?
-    @Published private(set) var artworkImage: UIImage?
+    @Published private(set) var artworkImage: UIImage? {
+        didSet {
+            // Kicsinyített másolat a háttérhez (az elmosás így sokkal olcsóbb), és jelzés a borítónak.
+            backgroundImage = artworkImage.map { Self.thumbnail($0, side: 80) }
+            artworkVersion &+= 1
+        }
+    }
+    @Published private(set) var backgroundImage: UIImage?
+    @Published private(set) var artworkVersion = 0
     @Published private(set) var appleMusicURL: URL?
     @Published private(set) var albumInfo = ""
     @Published private(set) var history: [TrackInfo] = []
@@ -35,6 +43,10 @@ final class PlayerManager: NSObject, ObservableObject {
     private var playToken = UUID()
     private var nowPlayingTask: Task<Void, Never>?
     private var sizeObservation: NSKeyValueObservation?
+    /// A felhasználó szólni akarja-e (szünet után nem csatlakozunk újra magunktól).
+    private var wantsToPlay = false
+    private var retryCount = 0
+    private var retryTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -42,6 +54,59 @@ final class PlayerManager: NSObject, ObservableObject {
         configureRemoteCommands()
         timeControlObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.syncPlaybackState() }
+        }
+        let center = NotificationCenter.default
+        // Telefonhívás / másik app után folytatás
+        center.addObserver(self, selector: #selector(handleInterruption(_:)),
+                           name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
+        // Akadozás, megszakadt stream: automatikus újracsatlakozás
+        center.addObserver(self, selector: #selector(handleStreamProblem(_:)),
+                           name: .AVPlayerItemPlaybackStalled, object: nil)
+        center.addObserver(self, selector: #selector(handleStreamProblem(_:)),
+                           name: .AVPlayerItemFailedToPlayToEndTime, object: nil)
+    }
+
+    // MARK: - Stabilitás
+
+    @objc nonisolated private func handleInterruption(_ note: Notification) {
+        guard let info = note.userInfo,
+              let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        var shouldResume = false
+        if type == .ended, let optionsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt {
+            shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
+        }
+        let ended = type == .ended
+        Task { @MainActor in
+            if ended && shouldResume && self.wantsToPlay { self.resume() }
+        }
+    }
+
+    @objc nonisolated private func handleStreamProblem(_ note: Notification) {
+        Task { @MainActor in self.scheduleReconnect() }
+    }
+
+    /// Ha a stream megakad vagy megszakad, pár másodperc múlva újracsatlakozunk (legfeljebb 3-szor egymás után).
+    private func scheduleReconnect() {
+        guard wantsToPlay, let channel = current, retryCount < 3 else { return }
+        retryCount += 1
+        retryTask?.cancel()
+        let token = playToken
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard let self, !Task.isCancelled, self.playToken == token, self.wantsToPlay else { return }
+            if self.player.timeControlStatus != .playing {
+                self.play(channel, isRetry: true)
+            }
+        }
+    }
+
+    private static func thumbnail(_ image: UIImage, side: CGFloat) -> UIImage {
+        let size = CGSize(width: side, height: side)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
         }
     }
 
@@ -82,17 +147,27 @@ final class PlayerManager: NSObject, ObservableObject {
     // MARK: - Vezérlés
 
     func play(_ channel: Channel) {
+        play(channel, isRetry: false)
+    }
+
+    private func play(_ channel: Channel, isRetry: Bool) {
+        wantsToPlay = true
+        if !isRetry { retryCount = 0 }
+        retryTask?.cancel()
+        let sameChannel = current?.id == channel.id
         current = channel
-        artist = ""
-        title = ""
-        artworkURL = nil
-        artworkImage = nil
-        appleMusicURL = nil
-        albumInfo = ""
+        if !(isRetry || sameChannel) {
+            artist = ""
+            title = ""
+            artworkURL = nil
+            artworkImage = nil
+            appleMusicURL = nil
+            albumInfo = ""
+            trackStart = nil
+            trackDuration = 0
+            artworkTask?.cancel()
+        }
         errorMessage = nil
-        trackStart = nil
-        trackDuration = 0
-        artworkTask?.cancel()
         nowPlayingTask?.cancel()
         let token = UUID()
         playToken = token
@@ -154,6 +229,8 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     func pause() {
+        wantsToPlay = false
+        retryTask?.cancel()
         player.pause()
         isBuffering = false
         updateNowPlaying()
@@ -166,6 +243,8 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     func stop() {
+        wantsToPlay = false
+        retryTask?.cancel()
         playToken = UUID()
         nowPlayingTask?.cancel()
         trackStart = nil
@@ -198,7 +277,10 @@ final class PlayerManager: NSObject, ObservableObject {
     private func syncPlaybackState() {
         let status = player.timeControlStatus
         isPlaying = status != .paused
-        if status == .playing { isBuffering = false }
+        if status == .playing {
+            isBuffering = false
+            retryCount = 0
+        }
         if status == .waitingToPlayAtSpecifiedRate { isBuffering = true }
         updateNowPlaying()
     }
@@ -206,6 +288,10 @@ final class PlayerManager: NSObject, ObservableObject {
     private func checkItemStatus() {
         guard let item = player.currentItem, item.status == .failed else { return }
         isBuffering = false
+        if wantsToPlay && retryCount < 3 {
+            scheduleReconnect()
+            return
+        }
         let reason = item.error?.localizedDescription ?? "ismeretlen hiba"
         errorMessage = "Nem sikerült lejátszani: \(reason)"
     }
@@ -234,10 +320,17 @@ final class PlayerManager: NSObject, ObservableObject {
                 guard let self, self.playToken == token, let service = self.audioAddict else { return }
                 await service.refreshNowPlaying(networks: [channel.network])
                 guard !Task.isCancelled, self.playToken == token else { return }
+                var delay: Double = 15
                 if let now = service.nowPlaying[channel.nowPlayingKey] {
                     self.handleMetadata(artist: now.artist, title: now.title, start: now.start, duration: now.duration)
+                    if let start = now.start, now.duration > 0 {
+                        // Pont a szám vége után kérdezünk rá újra (min. 4, max. 30 másodperc).
+                        let remaining = start.addingTimeInterval(now.duration).timeIntervalSinceNow
+                        delay = min(max(remaining + 2, 4), 30)
+                    }
                 }
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if !self.wantsToPlay { delay = 30 }
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             }
         }
     }

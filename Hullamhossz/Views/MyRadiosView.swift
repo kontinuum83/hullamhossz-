@@ -1,75 +1,66 @@
 import SwiftUI
 
-/// Főoldal: csak a te kiválasztott rádióid.
+/// Főoldal: csak a te kedvenc csatornáid, sűrűn, hogy sok látsszon egyszerre.
 struct MyRadiosView: View {
     @EnvironmentObject var store: ChannelStore
     @EnvironmentObject var player: PlayerManager
     @EnvironmentObject var audioAddict: AudioAddictService
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("radiosLayout") private var layout = "grid"
     var openSettings: () -> Void
 
     @State private var showBrowse = false
     @State private var showReorder = false
     @State private var showFavoriteTracks = false
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 header
 
                 if store.radios.isEmpty {
                     emptyCard
-                } else {
-                    LazyVGrid(columns: columns, spacing: 12) {
+                } else if layout == "list" {
+                    LazyVStack(spacing: 0) {
                         ForEach(store.radios) { channel in
-                            RadioCard(channel: channel,
-                                      nowText: nowText(for: channel),
-                                      isCurrent: player.current?.id == channel.id,
-                                      isPlaying: player.isPlaying)
-                                .onTapGesture { play(channel) }
-                                .contextMenu {
-                                    Button { play(channel) } label: { Label("Lejátszás", systemImage: "play") }
-                                    if !channel.isAudioAddict {
-                                        Button {
-                                            var moved = channel
-                                            moved.kind = .video
-                                            if player.current?.id == channel.id { player.stop() }
-                                            store.upsert(moved)
-                                        } label: {
-                                            Label("Áthelyezés a videókhoz", systemImage: "tv")
-                                        }
-                                    }
-                                    Button(role: .destructive) {
-                                        if player.current?.id == channel.id { player.stop() }
-                                        store.delete(channel)
-                                    } label: {
-                                        Label("Eltávolítás a Rádióim közül", systemImage: "minus.circle")
-                                    }
-                                }
+                            Button { play(channel) } label: {
+                                RadioRow(channel: channel,
+                                         nowText: nowText(for: channel),
+                                         isCurrent: player.current?.id == channel.id,
+                                         isPlaying: player.isPlaying)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { menu(for: channel) }
                         }
                     }
-
-                    Button {
-                        showBrowse = true
-                    } label: {
-                        Label("Csatorna hozzáadása", systemImage: "plus")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .overlay(Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])).foregroundStyle(.secondary))
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                        ForEach(store.radios) { channel in
+                            Button { play(channel) } label: {
+                                RadioTile(channel: channel,
+                                          isCurrent: player.current?.id == channel.id,
+                                          isPlaying: player.isPlaying)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { menu(for: channel) }
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 190)
+            .padding(.top, 6)
+            .padding(.bottom, 170)
         }
-        .task {
+        .task(id: scenePhase) {
+            // Csak akkor kérdezzük le, mi szól, ha az app látszik – és csak azokat a szolgáltatókat,
+            // amelyekből van kedvenced.
+            guard scenePhase == .active else { return }
             while !Task.isCancelled {
-                await audioAddict.refreshNowPlaying()
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                let used = Array(Set(store.radios.filter { $0.isAudioAddict }.map { $0.network }))
+                if !used.isEmpty { await audioAddict.refreshNowPlaying(networks: used) }
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
             }
         }
         .sheet(isPresented: $showBrowse) { BrowseView() }
@@ -77,50 +68,77 @@ struct MyRadiosView: View {
         .sheet(isPresented: $showFavoriteTracks) { FavoriteTracksView() }
     }
 
-    private var header: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(greeting) · \(store.radios.count) csatorna")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Text("Rádióim")
-                    .font(.system(size: 32, weight: .heavy))
-            }
-            Spacer()
+    @ViewBuilder
+    private func menu(for channel: Channel) -> some View {
+        Button { play(channel) } label: { Label("Lejátszás", systemImage: "play") }
+        if !channel.isAudioAddict {
             Button {
-                showBrowse = true
+                var moved = channel
+                moved.kind = .video
+                if player.current?.id == channel.id { player.stop() }
+                store.upsert(moved)
             } label: {
-                Label("Mind", systemImage: "magnifyingglass")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .glass(22)
+                Label("Áthelyezés a videókhoz", systemImage: "tv")
             }
-            .buttonStyle(.plain)
-            Menu {
-                Button { showReorder = true } label: { Label("Sorrend szerkesztése", systemImage: "arrow.up.arrow.down") }
-                Button { showFavoriteTracks = true } label: { Label("Kedvenc számok", systemImage: "heart") }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .bold))
-                    .frame(width: 44, height: 44)
-                    .glass(22)
-            }
-            .accessibilityLabel("További lehetőségek")
         }
-        .padding(.top, 8)
+        Button(role: .destructive) {
+            if player.current?.id == channel.id { player.stop() }
+            store.delete(channel)
+        } label: {
+            Label("Eltávolítás a kedvencek közül", systemImage: "minus.circle")
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(AppInfo.name.uppercased())
+                    .font(.caption.weight(.bold))
+                    .tracking(1.2)
+                Spacer()
+                Text("BÉTA")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color(hex: 0xE8C56A), in: RoundedRectangle(cornerRadius: 4))
+            }
+            HStack(alignment: .center, spacing: 8) {
+                Text("Kedvencek")
+                    .font(.system(size: 28, weight: .bold))
+                Text("\(store.radios.count)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Nézet", selection: $layout) {
+                    Image(systemName: "square.grid.2x2").tag("grid")
+                    Image(systemName: "list.bullet").tag("list")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 92)
+                Menu {
+                    Button { showBrowse = true } label: { Label("Csatorna hozzáadása", systemImage: "plus") }
+                    Button { showReorder = true } label: { Label("Sorrend szerkesztése", systemImage: "arrow.up.arrow.down") }
+                    Button { showFavoriteTracks = true } label: { Label("Kedvenc számok", systemImage: "heart") }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .accessibilityLabel("Hozzáadás és egyebek")
+            }
+        }
+        .padding(.top, 6)
     }
 
     private var emptyCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 36))
-                .foregroundStyle(Color.brand)
-            Text("Válogasd össze a rádióidat")
+            Text("Válogasd össze a kedvenceidet")
                 .font(.title3.bold())
             Text(audioAddict.hasKey
-                 ? "Böngészd a DI.FM-hálózat csatornáit, vagy töltsd be a fiókodban megjelölt kedvenceket."
-                 : "Add meg a DI.FM kulcsodat, és a hálózat összes csatornája elérhető lesz. Saját linkeket is importálhatsz.")
+                 ? "Böngészd a prémium rádiók csatornáit, vagy töltsd be azokat, amiket a hivatalos appokban csillaggal jelöltél."
+                 : "Add meg a Listen Key-t a Beállításokban, és a teljes csatornacsalád (DI.FM, RadioTunes, ZenRadio, ClassicalRadio, JazzRadio, RockRadio) elérhető lesz. Saját linkeket is importálhatsz.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             HStack {
@@ -136,21 +154,10 @@ struct MyRadiosView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            .controlSize(.large)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glass(24)
-    }
-
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        switch hour {
-        case 5..<10: return "Jó reggelt"
-        case 10..<18: return "Szép napot"
-        case 18..<23: return "Jó estét"
-        default: return "Jó éjszakát"
-        }
+        .glass(16)
     }
 
     private func nowText(for channel: Channel) -> String {
@@ -170,48 +177,72 @@ struct MyRadiosView: View {
     }
 }
 
-/// Egy kártya a Rádióim rácsban.
-struct RadioCard: View {
+/// Kis négyzetes csempe a rácsban (4 oszlop).
+struct RadioTile: View {
+    let channel: Channel
+    let isCurrent: Bool
+    let isPlaying: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay { ChannelArt(channel: channel) }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(alignment: .bottomTrailing) {
+                    if isCurrent {
+                        EqualizerBadge(animating: isPlaying).scaleEffect(0.8).padding(3)
+                    }
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.primary, lineWidth: isCurrent ? 2 : 0)
+                )
+            Text(channel.name)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 27, alignment: .topLeading)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Egy sor a lista nézetben.
+struct RadioRow: View {
     let channel: Channel
     let nowText: String
     let isCurrent: Bool
     let isPlaying: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ChannelArt(channel: channel)
-                .frame(height: 104)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(alignment: .topTrailing) {
-                    if isCurrent {
-                        EqualizerBadge(animating: isPlaying)
-                            .padding(8)
-                    }
-                }
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 12) {
+            Color.clear
+                .frame(width: 42, height: 42)
+                .overlay { ChannelArt(channel: channel) }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
                 Text(channel.name)
-                    .font(.subheadline.weight(.bold))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
                 Text(nowText)
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 4)
-            .padding(.bottom, 4)
+            Spacer(minLength: 4)
+            if isCurrent {
+                EqualizerBadge(animating: isPlaying).scaleEffect(0.8)
+            }
         }
-        .padding(8)
-        .glass(22)
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.primary.opacity(isCurrent ? 0.9 : 0), lineWidth: 2)
-        )
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(isCurrent ? Color.primary.opacity(0.08) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
     }
 }
 
-/// A Rádióim sorrendjének szerkesztése.
+/// A Kedvencek sorrendjének szerkesztése.
 struct ReorderView: View {
     @EnvironmentObject var store: ChannelStore
     @Environment(\.dismiss) private var dismiss

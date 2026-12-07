@@ -13,9 +13,12 @@ extension Color {
 }
 
 enum AppInfo {
+    static let name = "Wavelength"
     static var version: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.4"
     }
+    /// pl. "v0.4 béta"
+    static var label: String { "v\(version) béta" }
 }
 
 /// A három üveges kinézet.
@@ -28,17 +31,17 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .aurora: return "Aurora"
-        case .frost: return "Jégüveg"
-        case .vinyl: return "Bakelit"
+        case .aurora: return "Sötét"
+        case .frost: return "Világos"
+        case .vinyl: return "Borító"
         }
     }
 
     var subtitle: String {
         switch self {
-        case .aurora: return "Sötét, színes fényekkel"
-        case .frost: return "Világos, tejüveg"
-        case .vinyl: return "A borító színeiből"
+        case .aurora: return "Egyszerű, sötét"
+        case .frost: return "Egyszerű, világos"
+        case .vinyl: return "A háttér a borítóból"
         }
     }
 }
